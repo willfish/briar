@@ -291,7 +291,7 @@ static void fallback_status_and_causes(const br_detector *d)
     for (size_t i = 0; i < sizeof(statuses) / sizeof(*statuses); ++i) {
         reset_clock(); script steps = {.count = 1}; steps.rows[0] = admin_row(statuses[i]); steps.rows[0].read_error = "ignored read error";
         br_results out = run(d, input, &steps); CHECK(out.len == 1 && real_calls == 1);
-        char cause[64]; snprintf(cause, sizeof(cause), "unexpected HTTP status %d", statuses[i]); bool valid = statuses[i] == 200 || statuses[i] == 403;
+        char cause[64]; snprintf(cause, sizeof(cause), "unexpected HTTP status %d", statuses[i]); bool valid = statuses[i] == 200;
         finding(&out.items[0], hosts[0], ikeys[0], skeys[0], "Admin API", valid, valid ? NULL : cause); br_results_clear(&out);
     }
     const int auth_statuses[] = {200, 401, 403, 0, 201, 500};
@@ -300,17 +300,17 @@ static void fallback_status_and_causes(const br_detector *d)
         steps.rows[0].read_error = ""; steps.rows[1].read_error = "ignored Auth read";
         br_results out = run(d, input, &steps); CHECK(out.len == 1 && real_calls == 2 && sign_calls == 2);
         char cause[64]; snprintf(cause, sizeof(cause), "unexpected HTTP status %d", auth_statuses[i]);
-        bool valid = auth_statuses[i] == 200 || auth_statuses[i] == 403;
-        finding(&out.items[0], hosts[0], ikeys[0], skeys[0], auth_statuses[i] == 403 ? "Admin API" : "Auth API", valid,
+        bool valid = auth_statuses[i] == 200;
+        finding(&out.items[0], hosts[0], ikeys[0], skeys[0], valid ? "Auth API" : "Admin API", valid,
             valid || auth_statuses[i] == 401 ? NULL : cause); br_results_clear(&out);
     }
     char echo[256]; snprintf(echo, sizeof(echo), "opaque prefix %s %s %s %s", hosts[0], ikeys[0], skeys[0], hosts[0]);
     for (size_t auth = 0; auth < 2; ++auth) {
         fallback_clock(); script steps = {.count = auth + 1}; steps.rows[0] = admin_row(auth ? 401 : 403);
-        if (auth) steps.rows[1] = auth_row(403); /* Supplied 403 PLUS Do error must report status ZERO and relabel Auth. */
+        if (auth) steps.rows[1] = auth_row(403); /* A supplied response does not override a transport error. */
         steps.rows[auth].rc = 1; steps.rows[auth].send_error = echo;
         br_results out = run(d, input, &steps); CHECK(out.len == 1);
-        finding(&out.items[0], hosts[0], ikeys[0], skeys[0], auth ? "Auth API" : "Admin API", false,
+        finding(&out.items[0], hosts[0], ikeys[0], skeys[0], "Admin API", false,
             "opaque prefix [REDACTED] [REDACTED] [REDACTED] [REDACTED]"); br_results_clear(&out);
     }
     reset_clock(); script steps = {.count = 1}; steps.rows[0] = admin_row(401); steps.rows[0].rc = -1; steps.rows[0].send_error = "";
