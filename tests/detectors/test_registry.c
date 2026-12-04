@@ -646,13 +646,54 @@ static const registration expected[] = {
     {1038, 0, "Photoroom", "photoroom", 48, true, -1},
     {533, 0, "OpenCageData", "opencagedata", 32, true, -1},
     {20, 0, "Mailchimp", "-us", 36, true, -1},
+    {1077, 0, "Composio", "ak_", 23, true, -1},
     {439, 0, "Numverify", "numverify", 32, true, -1},
+    {1080, 0, "GitBook", "gb_api_", 47, true, -1},
     {1078, 0, "Serval", "svl_secret_", 63, true, -1},
+    {1079, 1, "Baseten", "baseten", 41, true, -1},
+    {1079, 2, "Baseten", "b10_", 45, true, -1},
 };
 
 /* Registration must dispatch real initialized scanners, not metadata stubs. */
 static void check_dispatch(const br_detector *detector, const registration *entry)
 {
+    if (entry->type == 1079) {
+        const char *input = entry->version == 1 ? "baseten Ab7Cd9Ef.k9Xq2Lm7Np4Rs8Tv1Wy5Za3Bc6De0Fg2" :
+                                                "b10_Ab7Cd9Ef.k9Xq2Lm7Np4Rs8Tv1Wy5Za3Bc6De0Fg2";
+        br_results results = test_scan(detector, NULL, false, input, strlen(input));
+        CHECK(results.len == 1 && results.items[0].detector_type == 1079);
+        CHECK(results.items[0].raw.len == entry->key_len);
+        br_results_clear(&results);
+        return;
+    }
+    if (entry->type == 1080) {
+        const char *token = "gb_api_q7Vh2HelloWz9Kp4Rm8Tn3Jx6Ld1Fy5Bc0Gs2Nq7";
+        br_results results = test_scan(detector, NULL, false, token, strlen(token));
+        CHECK(results.len == 1);
+        test_key_result(&results.items[0], 1080, token, "key");
+        CHECK(!results.items[0].verified);
+        br_results_clear(&results);
+        char *error = NULL;
+        CHECK(detector->scan(detector, NULL, true,
+              (br_slice){(const unsigned char *)token, strlen(token)}, &results, &error) == -1);
+        CHECK(error && !results.len);
+        free(error);
+        return;
+    }
+    if (entry->type == 1077) {
+        const char *key = "ak_jI60uPF6adMkCuBFESjq";
+        br_results results = test_scan(detector, NULL, false, key, strlen(key));
+        CHECK(results.len == 1 && results.items[0].detector_type == 1077);
+        CHECK(results.items[0].raw.len == strlen(key));
+        CHECK(!memcmp(results.items[0].raw.data, key, strlen(key)));
+        br_results_clear(&results);
+        char *error = NULL;
+        CHECK(detector->scan(detector, NULL, true,
+              (br_slice){(const unsigned char *)key, strlen(key)}, &results, &error) == -1);
+        CHECK(error && !results.len);
+        free(error);
+        return;
+    }
     if (entry->type == 1078) {
         const char *secret = "svl_secret_pk_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg3VqCUe";
         br_results results = test_scan(detector, NULL, false, secret, strlen(secret));
@@ -3238,8 +3279,20 @@ static void provider_registration_tests(const br_detector *const *detectors, siz
             br_json *fixture = json_object_array_get_idx(fixtures, i);
             if (strcmp(selector, json_object_get_string(provider_fixture_field(fixture, "selector")))) continue;
             br_json *input = provider_fixture_field(fixture, "input");
-            br_results results = test_scan(detector, &ctx, false, json_object_get_string(input),
-                                          (size_t)json_object_get_string_len(input));
+            const char *text = json_object_get_string(input);
+            size_t len = (size_t)json_object_get_string_len(input);
+            br_json *append_key = NULL;
+            char synthetic_input[256];
+            if (json_object_object_get_ex(fixture, "append_synthetic_octopus_key", &append_key) &&
+                json_object_get_boolean(append_key)) {
+                const char *block = "Q7Z9M4V2K6";
+                int written = snprintf(synthetic_input, sizeof(synthetic_input),
+                                       "%s API-%s%s%s", text, block, block, block);
+                CHECK(written >= 0 && (size_t)written < sizeof(synthetic_input));
+                text = synthetic_input;
+                len = (size_t)written;
+            }
+            br_results results = test_scan(detector, &ctx, false, text, len);
             int minimum = json_object_get_int(provider_fixture_field(fixture, "min_findings"));
             /* CLI window clipping and mandatory-prefix wordlist filtering do
              * not suppress direct detector-API dispatch. Keep those five exact
@@ -3288,7 +3341,9 @@ int main(void)
     feature_gate_tests(368, "RevDetectorEnabled");
     feature_gate_tests(1060, "ShippoDetectorEnabled");
     feature_gate_tests(1069, "SolarwindsDetectorEnabled");
+    feature_gate_tests(1077, "ComposioDetectorEnabled");
     feature_gate_tests(1078, "ServalDetectorEnabled");
+    feature_gate_tests(1080, "GitBookDetectorEnabled");
     feature_gate_tests(586, "TlyDetectorEnabled");
     feature_gate_tests(274, "UserDetectorEnabled");
     feature_gate_tests(817, "WitDetectorEnabled");
@@ -3448,6 +3503,8 @@ int main(void)
             CHECK(detector->false_positive && detector->false_positive(detector, &candidate, &reason));
             CHECK(reason && !*reason);
             free(reason);
+        } else if (entry->type == 1080) {
+            CHECK(detector->false_positive);
         } else if (entry->type == 114 && entry->version == 2) {
             br_result candidate = {0};
             char *reason = NULL;

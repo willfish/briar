@@ -55,10 +55,11 @@ static void owned_failures(void)
     CHECK(!encrypted && !fail_next_owned_allocation);
     EVP_PKEY *key = NULL;
     char *passphrase = NULL, *error = NULL;
+    const char *interrupted = NULL;
     fail_next_owned_allocation = true;
-    CHECK(pk_crack((br_slice){(const unsigned char *)encrypted_key, strlen(encrypted_key)},
-                    &key, &passphrase, &error) != 0);
-    CHECK(!key && !passphrase && error && !fail_next_owned_allocation);
+    CHECK(pk_crack(NULL, (br_slice){(const unsigned char *)encrypted_key, strlen(encrypted_key)},
+                    &key, &passphrase, &interrupted, &error) != 0);
+    CHECK(!key && !passphrase && !interrupted && error && !fail_next_owned_allocation);
     free(error);
     error = NULL;
     key = EVP_PKEY_new();
@@ -67,6 +68,12 @@ static void owned_failures(void)
     CHECK(pk_fingerprint(key, &fingerprint, &error) != 0 && !fingerprint && error);
     EVP_PKEY_free(key);
     free(error);
+}
+
+static bool stop_after_first(void *user)
+{
+    unsigned *checks = user;
+    return ++*checks >= 2;
 }
 
 int main(void)
@@ -108,6 +115,20 @@ int main(void)
     CHECK(results.items[0].verification_error &&
           strstr(results.items[0].verification_error, "unable to crack encryption"));
     CHECK(extra(&results.items[0], "encrypted") && !strcmp(extra(&results.items[0], "encrypted"), "true"));
+    br_results_clear(&results);
+
+    unsigned checks = 0;
+    br_scan_ctx stopping = {.cancelled = stop_after_first, .cancel_user = &checks};
+    results = test_scan(detector, &stopping, false, input, strlen(input));
+    CHECK(checks == 2 && results.len == 1 && !results.items[0].verified);
+    CHECK(extra(&results.items[0], "encrypted") && !strcmp(extra(&results.items[0], "encrypted"), "true"));
+    CHECK(results.items[0].verification_error && !strcmp(results.items[0].verification_error, "context canceled"));
+    br_results_clear(&results);
+
+    br_scan_ctx expired = {.deadline_monotonic_ms = -1};
+    results = test_scan(detector, &expired, false, input, strlen(input));
+    CHECK(results.len == 1 && !results.items[0].verified);
+    CHECK(results.items[0].verification_error && !strcmp(results.items[0].verification_error, "context deadline exceeded"));
     br_results_clear(&results);
 
     test_http http = {.response = {.status = 200, .body = {(const unsigned char *)"{}", 2}}};

@@ -152,6 +152,45 @@ class CliFailures(unittest.TestCase):
                 self.assertEqual(failure.stdout, b'')
                 self.assertNotIn(secret, failure.stderr)
 
+    def test_gitbook_offline_outputs(self):
+        token = b'gb_api_q7Vh2HelloWz9Kp4Rm8Tn3Jx6Ld1Fy5Bc0Gs2Nq7'
+        other = b'gb_api_9876543210ZYXWVUTSRQzyxwvutsrqPONMLKJIHG'
+        placeholder = b'gb_api_exampleExampleExampleExampleExample0W1z9'
+        source = b','.join((token, other, token, placeholder, token[:-1], token + b'X', b'x' + token))
+        result = self.invoke(['stdin', '--json', '--no-verification', '--include-detectors=GitBook'],
+                             source=source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual([row['Raw'] for row in rows], [token.decode(), other.decode()])
+        for row in rows:
+            self.assertEqual(row['SecretParts'], {'key': row['Raw']})
+            self.assertFalse(row['Verified'])
+        self.assertNotIn(token, result.stderr)
+
+    def test_composio_offline_outputs(self):
+        project = b'ak_Qbez9ytnft9XyXAGPL0-'
+        org = b'oak_iuGvTZ4eiiy3umBWjwTt'
+        user = b'uak_TRFvy_o-mFznI3IyljByM5LL-SudKFv47vULpKuK2ai'
+        other_project = b'ak_jI60uPF6adMkCuBFESjq'
+        source = b','.join((project, other_project, org, user, project, b'_' + org,
+                            user[:24], org + b'-', project[:-1]))
+        result = self.invoke(['stdin', '--json', '--no-verification', '--include-detectors=Composio'],
+                             source=source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        expected = {project: 'project', other_project: 'project', org: 'org', user: 'user'}
+        self.assertEqual(len(rows), len(expected))
+        for row in rows:
+            key = row['Raw']
+            self.assertEqual(row['SecretParts'], {'key': key})
+            self.assertEqual(row['ExtraData'], {
+                'key_type': expected.pop(key.encode()),
+                'rotation_guide': 'https://docs.composio.dev/reference/api-reference/api-keys/postApiKeyRevocation',
+            })
+            self.assertFalse(row['Verified'])
+            self.assertNotIn(key.encode(), result.stderr)
+        self.assertFalse(expected)
+
     def test_stream_large_files(self):
         path = self.directory / 'large.txt'
         for size in (65535, 65536, 65537, 71680, 74752, 2 * 1024 * 1024):

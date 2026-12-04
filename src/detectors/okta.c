@@ -3,6 +3,7 @@
 #include "captures.h"
 #include "findings.h"
 
+#include <json-c/json.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,7 @@ static int okta_fail(char **error, const char *message)
     return -1;
 }
 
-typedef struct { br_regex *token, *domain; } okta_patterns;
+typedef struct { br_regex *token, *domain, *client_id, *client_secret, *oauth_domain; } okta_patterns;
 typedef struct {
     br_http_request request;
     br_header headers[3];
@@ -82,6 +83,67 @@ static int okta_verify(const br_scan_ctx *ctx, br_slice domain, br_slice token,
     return rc;
 }
 
+static int add_oauth_part(br_json *parts, const char *name, const char *value)
+{
+    br_json *part = json_object_new_string(value);
+    if (!part) return -1;
+    if (json_object_object_add(parts, name, part) == 0) return 0;
+    json_object_put(part);
+    return -1;
+}
+
+static int add_oauth_result(const br_detector *detector, bool verify, const char *domain,
+                           const char *id, br_slice secret, br_results *out, char **error)
+{
+    br_result result = {0};
+    int rc = -1;
+    if (br_finding_key_bytes(&result, detector->type, secret, "client_secret") != 0 ||
+        add_oauth_part(result.secret_parts, "domain", domain) != 0 ||
+        add_oauth_part(result.secret_parts, "client_id", id) != 0)
+        goto done;
+
+    const size_t public_len = strlen(domain) + 1 + strlen(id);
+    result.redacted = malloc(public_len + 1);
+    result.raw_v2.len = public_len + 1 + secret.len;
+    result.raw_v2.data = malloc(result.raw_v2.len);
+    if (!result.redacted || !result.raw_v2.data) goto done;
+    snprintf(result.redacted, public_len + 1, "%s:%s", domain, id);
+    memcpy(result.raw_v2.data, result.redacted, public_len);
+    result.raw_v2.data[public_len] = ':';
+    memcpy(result.raw_v2.data + public_len + 1, secret.data, secret.len);
+
+    if (verify && br_result_set_verification_error(&result,
+            "Okta OAuth verification is not implemented", &secret, 1) != 0)
+        goto done;
+    rc = br_results_push(out, &result);
+done:
+    br_result_clear(&result);
+    return rc == 0 ? 0 : okta_fail(error, "cannot create Okta OAuth result");
+}
+
+static int scan_oauth(const br_detector *detector, bool verify, br_slice input,
+                      br_results *out, char **error)
+{
+    const okta_patterns *patterns = detector->state;
+    br_captures ids = {0}, secrets = {0}, domains = {0};
+    int rc = br_captures_find(patterns->client_id, input, &ids, true, error);
+    if (rc == 0 && ids.len)
+        rc = br_captures_find(patterns->client_secret, input, &secrets, true, error);
+    if (rc == 0 && secrets.len)
+        rc = br_captures_find(patterns->oauth_domain, input, &domains, true, error);
+    for (size_t i = 0; rc == 0 && i < ids.len; ++i) {
+        for (size_t j = 0; rc == 0 && j < secrets.len; ++j) {
+            br_slice secret = br_captures_at(&secrets, j);
+            for (size_t k = 0; rc == 0 && k < domains.len; ++k)
+                rc = add_oauth_result(detector, verify, domains.items[k], ids.items[i], secret, out, error);
+        }
+    }
+    br_captures_clear(&domains);
+    br_captures_clear(&secrets);
+    br_captures_clear(&ids);
+    return rc;
+}
+
 static int okta_scan(const br_detector *detector, const br_scan_ctx *ctx, bool verify,
                       br_slice input, br_results *out, char **error)
 {
@@ -126,6 +188,7 @@ static int okta_scan(const br_detector *detector, const br_scan_ctx *ctx, bool v
             br_result_clear(&result);
         }
     }
+    if (rc == 0) rc = scan_oauth(detector, verify, input, out, &owned_error);
     if (rc != 0) while (out->len > original_len) br_result_clear(&out->items[--out->len]);
     br_captures_clear(&domains); br_captures_clear(&tokens);
     if (error) *error = owned_error; else free(owned_error);
@@ -152,8 +215,25 @@ int br_okta_init(const br_detector **out, char **error)
         /* One bounded outer capture preserves source matches[0] for the shared
          * group1 capture helper, including the terminal-hyphen word boundary. */
         if (br_regex_compile("\\b(00[a-zA-Z0-9_-]{40})\\b", &patterns.token, error) != 0) return -1;
-        if (br_regex_compile("\\b([a-z0-9-]{1,40}\\.okta(?:preview|-emea){0,1}\\.com)\\b", &patterns.domain, error) != 0) {
-            br_regex_free(patterns.token); return -1;
+        static const char *const secret_labels[] = {
+            "client_secret", "clientsecret", "client-secret", "okta[._-]password",
+        };
+        /* Extra tenant suffixes apply to offline OAuth only. Do not expand
+         * the domain set used by existing SSWS verification. */
+        if (br_regex_compile("\\b([a-z0-9-]{1,40}\\.okta(?:preview|-emea)?\\.com)\\b",
+                             &patterns.domain, error) != 0 ||
+            br_regex_compile("\\b(0oa[a-zA-Z0-9]{17})\\b", &patterns.client_id, error) != 0 ||
+            br_regex_compile_prefixed(secret_labels, sizeof(secret_labels) / sizeof(secret_labels[0]),
+                "(?:^|[^a-zA-Z0-9_-])([a-zA-Z0-9_-]{40,64})(?:[^a-zA-Z0-9_-]|$)",
+                &patterns.client_secret, error) != 0 ||
+            br_regex_compile("\\b([a-z0-9-]{1,40}\\.(?:okta(?:preview|-emea|-gov)?\\.com|okta\\.mil))\\b",
+                             &patterns.oauth_domain, error) != 0) {
+            br_regex_free(patterns.oauth_domain);
+            br_regex_free(patterns.client_secret);
+            br_regex_free(patterns.client_id);
+            br_regex_free(patterns.domain);
+            br_regex_free(patterns.token);
+            return -1;
         }
         okta_compiled = patterns; okta_detector.state = &okta_compiled;
     }

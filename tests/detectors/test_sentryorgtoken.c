@@ -6,13 +6,17 @@ int br_sentryorgtoken_init(const br_detector **out, char **error);
 
 static char token[208], other[208];
 
-static void fill(char *out, size_t shift)
+static void fill(char *out, size_t payload_len, size_t padding, size_t shift)
 {
-    static const char alphabet[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789=_+/";
+    static const char alphabet[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/";
     memcpy(out, "sntrys_eyJ", 10);
-    for (size_t i = 0; i < 197; ++i) out[10 + i] = alphabet[(i + shift) % (sizeof(alphabet) - 1)];
-    out[206] = 'Z'; /* A trailing non-word symbol would miss the final word boundary. */
-    out[207] = '\0';
+    for (size_t i = 0; i < payload_len; ++i) out[10 + i] = alphabet[(i + shift) % 64];
+    char *suffix = out + 10 + payload_len;
+    memset(suffix, '=', padding);
+    suffix += padding;
+    *suffix++ = '_';
+    for (size_t i = 0; i < 43; ++i) suffix[i] = alphabet[(i + shift) % 62];
+    suffix[43] = '\0';
 }
 
 static void result_is(const br_result *result, const char *capture, bool verified, const char *cause)
@@ -25,8 +29,8 @@ static void result_is(const br_result *result, const char *capture, bool verifie
 
 static const br_detector *descriptor(void)
 {
-    fill(token, 1);
-    fill(other, 7);
+    fill(token, 153, 0, 1);
+    fill(other, 151, 2, 7);
     const br_detector *detector = NULL, *again = NULL;
     char *error = NULL;
     CHECK(br_sentryorgtoken_init(NULL, &error) == -1 && error);
@@ -44,6 +48,8 @@ static const br_detector *descriptor(void)
 static void extraction(const br_detector *detector)
 {
     char input[640];
+    br_results empty = {0};
+    CHECK(detector->scan(NULL, NULL, false, (br_slice){0}, &empty, NULL) == -1);
     br_results out = test_scan(detector, NULL, false, token, 207);
     CHECK(out.len == 1);
     result_is(&out.items[0], token, false, NULL);
@@ -121,10 +127,33 @@ static void verification(const br_detector *detector)
     }
 }
 
+static void variable_lengths(const br_detector *detector)
+{
+    char short_token[208], long_token[510];
+    fill(short_token, 125, 2, 3);
+    fill(long_token, 450, 0, 8);
+    const char *const tokens[] = {short_token, long_token};
+    for (size_t i = 0; i < sizeof(tokens) / sizeof(tokens[0]); ++i) {
+        size_t len = strlen(tokens[i]);
+        br_results out = test_scan(detector, NULL, false, tokens[i], len);
+        CHECK(out.len == 1);
+        result_is(&out.items[0], tokens[i], false, NULL);
+        br_results_clear(&out);
+
+        test_http http = {0};
+        br_transport transport = test_transport(&http);
+        br_scan_ctx ctx = {.transport = &transport};
+        out = test_scan(detector, &ctx, true, tokens[i], len);
+        CHECK(!out.len && !http.calls);
+        br_results_clear(&out);
+    }
+}
+
 int main(void)
 {
     const br_detector *detector = descriptor();
     extraction(detector);
+    variable_lengths(detector);
     verification(detector);
     return test_finish("SentryOrgToken");
 }

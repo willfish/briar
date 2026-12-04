@@ -269,6 +269,8 @@ def pool_fixtures():
         assert record["min_findings"] in (0, 1)
         label = "pool_positive_" if record["min_findings"] else "pool_absent_"
         payload = record["input"].encode()
+        if record.get("append_synthetic_octopus_key"):
+            payload += b" API-" + b"Q7Z9M4V2K6" * 3
         for kind in ("stdin", "filesystem"):
             source = payload if kind == "stdin" else b"heading\n" + payload + b"\n"
             cases.append((label + record["name"] + "_" + kind,
