@@ -3,7 +3,9 @@
 #include "detectors.h"
 #include "captures.h"
 #include "findings.h"
+#include "json.h"
 
+#include <json-c/json.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +25,44 @@ static int hubspot_status_cause(int status, char **cause, char **error)
     if (snprintf(*cause, (size_t)needed + 1, "unexpected HTTP response status %d", status) != needed)
         return hubspot_fail(error, "cannot format HubSpot status cause");
     return 0;
+}
+
+static bool hubspot_field_is(br_json *object, const char *name, enum json_type type)
+{
+    br_json *field;
+    return json_object_object_get_ex(object, name, &field) && json_object_is_type(field, type);
+}
+
+static bool hubspot_success_body(br_json *body, int version)
+{
+    if (version == 1) return hubspot_field_is(body, "lists", json_type_array);
+    if (!json_object_is_type(body, json_type_array)) return false;
+    for (size_t i = 0; i < json_object_array_length(body); ++i) {
+        br_json *usage = json_object_array_get_idx(body, i);
+        if (!hubspot_field_is(usage, "name", json_type_string) ||
+            !hubspot_field_is(usage, "usageLimit", json_type_int) ||
+            !hubspot_field_is(usage, "currentUsage", json_type_int))
+            return false;
+    }
+    return true;
+}
+
+static int hubspot_verdict(const br_http_response *response, int version, bool *verified,
+                           char **cause, char **error)
+{
+    if (response->status == 401) return 0;
+    if (response->status != 200) return hubspot_status_cause(response->status, cause, error);
+
+    br_json *body = NULL;
+    char *parse_cause = NULL;
+    int rc = response->body_error ? 1 : br_json_document(response->body, &body, &parse_cause);
+    *verified = rc == 0 && hubspot_success_body(body, version);
+    free(parse_cause);
+    json_object_put(body);
+    if (rc < 0) return hubspot_fail(error, "cannot parse HubSpot response body");
+    if (*verified) return 0;
+    *cause = strdup("unexpected HubSpot response body for HTTP 200");
+    return *cause ? 0 : hubspot_fail(error, "cannot create HubSpot body cause");
 }
 
 /* Each source version selects its own optional client or package default.
@@ -64,13 +104,10 @@ static int hubspot_v1_verify(const br_scan_ctx *ctx, br_slice token, bool *verif
             *cause = strdup("HTTP transport failed");
             if (!*cause) rc = hubspot_fail(error, "cannot create HubSpot transport cause");
         }
-    } else if (response.status == 200 || response.status == 403) {
-        *verified = true;
-    } else if (response.status != 401) {
-        rc = hubspot_status_cause(response.status, cause, error);
+    } else {
+        rc = hubspot_verdict(&response, 1, verified, cause, error);
     }
-    /* Source drains/closes before returning its verdict. Ignore body/read
-     * errors at every status; release each ABI1 attempt, including setup errors.
+    /* Release each ABI1 attempt, including setup errors.
      * Original URL/capture storage survives release, prepared headers/UA do not. */
     br_http_release(ctx, &response);
     free(send_error);
@@ -112,10 +149,8 @@ static int hubspot_v2_verify(const br_scan_ctx *ctx, br_slice token, bool *verif
             *cause = strdup("HTTP transport failed");
             if (!*cause) rc = hubspot_fail(error, "cannot create HubSpot transport cause");
         }
-    } else if (response.status == 200 || response.status == 403) {
-        *verified = true;
-    } else if (response.status != 401) {
-        rc = hubspot_status_cause(response.status, cause, error);
+    } else {
+        rc = hubspot_verdict(&response, 2, verified, cause, error);
     }
     br_http_release(ctx, &response);
     free(send_error);

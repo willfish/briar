@@ -13,6 +13,9 @@ static const char v2_key[] = "pat-na1-G1h2Z3k4-L5m6-N7p8-Q9r0-S1t2U3v4W5x6";
 static const char v2_other[] = "pat-eu1-z9Y8x7W6-v5U4-t3S2-r1Q0-p9N8m7L6k5J4";
 static const char v1_url[] = "https://api.hubapi.com/contacts/v1/lists?hapikey=";
 static const char v2_url[] = "https://api.hubapi.com/account-info/v3/api-usage/daily/private-apps";
+static const char v1_success[] = "{\"lists\":[],\"offset\":0,\"has-more\":false}";
+static const char v2_success[] = "[{\"name\":\"private-apps-api-calls-daily\",\"usageLimit\":250000,\"currentUsage\":12}]";
+static const char unexpected_body[] = "unexpected HubSpot response body for HTTP 200";
 typedef int (*factory)(const br_detector **, char **);
 
 /* Existing named-test technique: observe the provider's original request and
@@ -111,7 +114,10 @@ static int checked_send(const br_scan_ctx *ctx, const br_http_request *request,
     provider_request = request;
     ++send_attempts;
     int rc = br_http_send(ctx, request, response, error);
-    source_verified = rc == 0 && (response->status == 200 || response->status == 403);
+    const char *success = candidate->raw.len == 36 ? v1_success : v2_success;
+    source_verified = rc == 0 && response->status == 200 && !response->body_error &&
+                      response->body.len == strlen(success) &&
+                      !memcmp(response->body.data, success, response->body.len);
     if (rc != 0 && omit_send_cause) { free(*error); *error = NULL; }
     return rc;
 }
@@ -372,7 +378,7 @@ static void verification(const br_detector *d)
         CHECK(s.seen == (pass ? 3u : 0u));
         for (size_t i = 0; i < 2; ++i) {
             bool first = !memcmp(out.items[i].raw.data, key(d), strlen(key(d)));
-            finding(&out.items[i], first ? key(d) : other(d), pass != 0, NULL);
+            finding(&out.items[i], first ? key(d) : other(d), false, pass ? "unexpected HTTP response status 403" : NULL);
         }
         br_results_clear(&out);
     }
@@ -388,12 +394,32 @@ static void verification(const br_detector *d)
     static const unsigned char body[] = {0xff, 0, '{'};
     for (size_t i = 0; i < sizeof(statuses) / sizeof(*statuses); ++i) {
         http.calls = http.releases = 0; s.seen = 0;
-        http.response = (br_http_response){.status = statuses[i], .body = {body, sizeof(body)}, .body_error = "ignored body read failure"};
+        http.response = (br_http_response){.status = statuses[i], .body = {body, sizeof(body)}, .body_error = "body read failure"};
         out = test_scan(d, &ctx, true, input, len);
         char cause[80]; snprintf(cause, sizeof(cause), "unexpected HTTP response status %d", statuses[i]);
-        bool valid = statuses[i] == 200 || statuses[i] == 403;
         CHECK(out.len == 1 && http.calls == 1 && http.releases == 1 && s.seen == 1);
-        finding(&out.items[0], key(d), valid, valid || statuses[i] == 401 ? NULL : cause);
+        finding(&out.items[0], key(d), false, statuses[i] == 200 ? unexpected_body : statuses[i] == 401 ? NULL : cause);
+        br_results_clear(&out);
+    }
+    const char *success = d->version == 1 ? v1_success : v2_success;
+    const struct {
+        int status;
+        const char *body, *body_error, *cause;
+    } replies[] = {
+        {200, success, NULL, NULL},
+        {200, success, "read interrupted", unexpected_body},
+        {200, "<html>Blocked</html>", NULL, unexpected_body},
+        {200, "{\"status\":\"error\"}", NULL, unexpected_body},
+        {200, d->version == 1 ? "{\"lists\":null}" : "[{\"status\":\"error\"}]", NULL, unexpected_body},
+        {403, "{\"status\":\"error\",\"category\":\"MISSING_SCOPES\"}", NULL, "unexpected HTTP response status 403"},
+    };
+    for (size_t i = 0; i < sizeof(replies) / sizeof(*replies); ++i) {
+        http.calls = http.releases = 0; s.seen = 0;
+        http.response = (br_http_response){.status = replies[i].status, .body_error = replies[i].body_error,
+            .body = {(const unsigned char *)replies[i].body, strlen(replies[i].body)}};
+        out = test_scan(d, &ctx, true, input, len);
+        CHECK(out.len == 1 && http.calls == 1 && http.releases == 1 && s.seen == 1);
+        finding(&out.items[0], key(d), !replies[i].cause, replies[i].cause);
         br_results_clear(&out);
     }
     char whole_cause[220]; snprintf(whole_cause, sizeof(whole_cause), "outer cause: %s / %s", key(d), key(d));
@@ -485,7 +511,8 @@ static void owned_failures(const br_detector *d)
         oversized_format = cases[i].oversized; omit_send_cause = cases[i].no_cause;
         http.calls = http.releases = 0; s.seen = 0; http.send_rc = cases[i].do_error ? 7 : 0;
         http.send_error = cases[i].do_error ? "cannot create HubSpot finding" : NULL;
-        http.response = (br_http_response){.status = cases[i].status, .body_error = "ignored"};
+        const char *success = d->version == 1 ? v1_success : v2_success;
+        http.response = (br_http_response){.status = cases[i].status, .body = {(const unsigned char *)success, strlen(success)}};
         send_attempts = release_attempts = setter_calls = 0;
         char *error = NULL;
         CHECK(d->scan(d, cases[i].nil ? NULL : &ctx, true, (br_slice){(const unsigned char *)input, len}, &out, &error) == -1);
@@ -550,5 +577,5 @@ int main(void)
     shared_setup(observed_v1); shared_setup(observed_v2);
     owned_failures(observed_v1); owned_failures(observed_v2);
     CHECK(fault == NO_FAULT && !fault_nth && !provider_request && !oversized_format && !omit_send_cause);
-    return test_finish("HubSpot API-key v1/v2 grammar/unique-originals/metadata/redaction/request/status/ignored-reads/whole-cause/zero-secret-setter/release/resources/rollback");
+    return test_finish("HubSpot API-key v1/v2 grammar/unique-originals/metadata/redaction/request/status/body/whole-cause/zero-secret-setter/release/resources/rollback");
 }
