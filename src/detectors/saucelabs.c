@@ -10,6 +10,7 @@
 #include <string.h>
 
 static const char fixed_base_url[] = "api.us-west-1.saucelabs.com";
+static const char provider_suffix[] = ".saucelabs.com";
 
 typedef struct { br_regex *username, *key, *base_url; } saucelabs_patterns;
 
@@ -71,7 +72,7 @@ static int saucelabs_verify(const br_scan_ctx *ctx, const char *username, const 
         };
         if (br_http_send(ctx, &request, &response, &transport_error) != 0)
             cause = transport_error;
-        else if (response.status == 200 || response.status == 403) verified = true;
+        else if (response.status == 200) verified = true;
         else if (response.status != 401) {
             int wrote = snprintf(status_error, sizeof(status_error),
                                  "unexpected status code %d", response.status);
@@ -102,11 +103,21 @@ static int saucelabs_scan(const br_detector *detector, const br_scan_ctx *ctx, b
         return saucelabs_fail(error, "invalid or uninitialized SauceLabs scan");
     const saucelabs_patterns *patterns = detector->state;
     size_t original_len = out->len;
-    br_captures users = {0}, keys = {0}, urls = {0};
+    br_captures users = {0}, keys = {0}, hosts = {0}, urls = {0};
     char *owned_error = NULL;
     int rc = br_captures_find(patterns->username, input, &users, true, &owned_error);
     if (rc == 0) rc = br_captures_find(patterns->key, input, &keys, true, &owned_error);
-    if (rc == 0) rc = br_captures_find(patterns->base_url, input, &urls, true, &owned_error);
+    if (rc == 0) rc = br_captures_find(patterns->base_url, input, &hosts, true, &owned_error);
+    for (size_t i = 0; rc == 0 && i < hosts.len; ++i) {
+        br_slice host = br_captures_at(&hosts, i);
+        size_t suffix_len = sizeof(provider_suffix) - 1;
+        if (host.len >= suffix_len &&
+            !memcmp(host.data + host.len - suffix_len, provider_suffix, suffix_len))
+            rc = br_captures_push(&urls, host, false, &owned_error);
+    }
+    /* Keep offline findings for lookalikes, but do not send their credentials
+     * to either the captured text or a replacement host. */
+    bool blocked = hosts.len && !urls.len;
     if (rc == 0 && !urls.len && br_captures_push(&urls, (br_slice){(const unsigned char *)fixed_base_url,
                                                                    sizeof(fixed_base_url) - 1},
                                                  true, &owned_error) != 0)
@@ -119,8 +130,10 @@ static int saucelabs_scan(const br_detector *detector, const br_scan_ctx *ctx, b
                 br_result result = {0};
                 if (saucelabs_result(&result, detector->type, users.items[u], keys.items[k],
                                      urls.items[b]) != 0 ||
-                    (verify && saucelabs_verify(ctx, users.items[u], keys.items[k], urls.items[b],
-                                                &result, &owned_error) != 0))
+                    (verify && blocked &&
+                     br_result_set_verification_error(&result, "invalid SauceLabs host", NULL, 0) != 0) ||
+                    (verify && !blocked && saucelabs_verify(ctx, users.items[u], keys.items[k],
+                                                           urls.items[b], &result, &owned_error) != 0))
                     rc = saucelabs_fail(&owned_error, "cannot create SauceLabs result");
                 if (rc == 0 && br_results_push(out, &result) != 0)
                     rc = saucelabs_fail(&owned_error, "cannot append SauceLabs result");
@@ -131,6 +144,7 @@ static int saucelabs_scan(const br_detector *detector, const br_scan_ctx *ctx, b
     if (rc != 0) while (out->len > original_len) br_result_clear(&out->items[--out->len]);
     br_captures_clear(&users);
     br_captures_clear(&keys);
+    br_captures_clear(&hosts);
     br_captures_clear(&urls);
     if (error) *error = owned_error;
     else free(owned_error);
@@ -162,6 +176,8 @@ int br_saucelabs_init(const br_detector **out, char **error)
                                   "\\b([a-z0-9]{8}-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{12})\\b",
                                   &saucelabs_state.key, error) != 0)
         return -1;
+    /* Keep matching the old wildcard here so verification can distinguish a
+     * rejected lookalike from the absence of an explicit host. */
     if (!saucelabs_state.base_url &&
         br_regex_compile("\\b(api\\.(?:us|eu)-(?:west|east|central)-[0-9].saucelabs\\.com)\\b",
                          &saucelabs_state.base_url, error) != 0)
