@@ -107,6 +107,11 @@ static const unsigned char marker[] = "{\"activated\":false}";
 
 int br_result_set_verification_error(br_result *result, const char *cause, const br_slice *secrets, size_t count)
 {
+    if (count == 1) {
+        CHECK(cause && !strcmp(cause, "Okta OAuth verification is not implemented"));
+        CHECK(secrets && secrets[0].len == result->raw.len);
+        return okta_real_setter(result, cause, secrets, count);
+    }
     ++setter_calls; if (!cause) ++null_setters;
     CHECK(result == active_result && !secrets && !count);
     if (running) {
@@ -190,7 +195,7 @@ static void fields(const br_result *r, const char *tok, const char *domain, bool
 static void extract(const void *input, size_t len, const char *tok, const char *domain, size_t count)
 {
     script s; setup(&s, 0); br_results out = {0}; char *error = NULL; size_t before = setter_calls;
-    CHECK(invoke(&s, NULL, false, (br_slice){input, len}, &out, &error) == 0 && !error && out.len == count && capture_calls == 2);
+    CHECK(invoke(&s, NULL, false, (br_slice){input, len}, &out, &error) == 0 && !error && out.len == count && capture_calls == 3);
     CHECK(!s.http.calls && !s.http.releases && setter_calls == before);
     for (size_t i = 0; i < count; ++i) fields(&out.items[i], tok, domain, false, NULL);
     br_results_clear(&out);
@@ -315,7 +320,63 @@ static void failures(void)
     fatal(&s, &s.ctx, true, input, &out, &saved); CHECK(!fail_real_setter_copy && s.http.releases == 1 && s.setters == 1);
     br_results_clear(&out);
 }
+static void oauth_extraction(void)
+{
+    const char client_id[] = "0oaAb3dE5fG7hJ9kL2mN";
+    char secret[49], input[512], pair[160];
+    test_secret(secret, sizeof(secret) - 1, 3);
+    secret[0] = secret[sizeof(secret) - 2] = '-';
+    const struct {
+        const char *domain, *label;
+        bool matches;
+    } cases[] = {
+        {"alpha.okta.com", "okta.password", true},
+        {"alpha.oktapreview.com", "OKTA_PASSWORD", true},
+        {"alpha.okta-emea.com", "okta-password", true},
+        {"alpha.okta-gov.com", "client_secret", true},
+        {"alpha.okta.mil", "clientsecret", true},
+        {"alpha.okta.com", "client-secret", true},
+        {"alpha.okta.com", "password", false},
+        {"alpha.okta.com", "oktaXpassword", false},
+        {"alpha.example.com", "okta.password", false},
+    };
+    test_http http = {0};
+    br_transport transport = test_transport(&http);
+    br_scan_ctx ctx = {.transport = &transport};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        snprintf(input, sizeof(input), "okta.issuer=https://%s/oauth2/default\nokta.username=%s\n%s='%s'\n%s='%s'\n",
+                 cases[i].domain, client_id, cases[i].label, secret, cases[i].label, secret);
+        br_results out = test_scan(detector, &ctx, false, input, strlen(input));
+        CHECK(out.len == (size_t)cases[i].matches);
+        if (cases[i].matches) {
+            const br_result *result = &out.items[0];
+            CHECK(!result->verified && !result->verification_error);
+            CHECK(result->raw.len == strlen(secret) && !memcmp(result->raw.data, secret, result->raw.len));
+            snprintf(pair, sizeof(pair), "%s:%s:%s", cases[i].domain, client_id, secret);
+            CHECK(result->raw_v2.len == strlen(pair) && !memcmp(result->raw_v2.data, pair, result->raw_v2.len));
+            br_json *part = NULL;
+            CHECK(json_object_object_get_ex(result->secret_parts, "client_id", &part));
+            CHECK(!strcmp(json_object_get_string(part), client_id));
+            CHECK(json_object_object_get_ex(result->secret_parts, "domain", &part));
+            CHECK(!strcmp(json_object_get_string(part), cases[i].domain));
+            CHECK(json_object_object_get_ex(result->secret_parts, "client_secret", &part));
+            CHECK(!strcmp(json_object_get_string(part), secret));
+        }
+        br_results_clear(&out);
+    }
+    snprintf(input, sizeof(input), "alpha.okta.com\nokta.username=%s\nokta.password=short\n", client_id);
+    br_results out = test_scan(detector, &ctx, false, input, strlen(input));
+    CHECK(out.len == 0);
+    br_results_clear(&out);
+    snprintf(input, sizeof(input), "alpha.okta.com\nokta.username=%s\nokta.password=%s\n", client_id, secret);
+    out = test_scan(detector, &ctx, true, input, strlen(input));
+    CHECK(out.len == 1 && !out.items[0].verified && out.items[0].verification_error);
+    CHECK(!strcmp(out.items[0].verification_error, "Okta OAuth verification is not implemented"));
+    CHECK(http.calls == 0 && http.releases == 0);
+    br_results_clear(&out);
+}
+
 int main(void)
 {
-    extraction(); policy(); failures(); return test_finish("okta");
+    extraction(); policy(); failures(); oauth_extraction(); return test_finish("okta");
 }
