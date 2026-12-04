@@ -648,11 +648,22 @@ static const registration expected[] = {
     {20, 0, "Mailchimp", "-us", 36, true, -1},
     {439, 0, "Numverify", "numverify", 32, true, -1},
     {1078, 0, "Serval", "svl_secret_", 63, true, -1},
+    {1079, 1, "Baseten", "baseten", 41, true, -1},
+    {1079, 2, "Baseten", "b10_", 45, true, -1},
 };
 
 /* Registration must dispatch real initialized scanners, not metadata stubs. */
 static void check_dispatch(const br_detector *detector, const registration *entry)
 {
+    if (entry->type == 1079) {
+        const char *input = entry->version == 1 ? "baseten Ab7Cd9Ef.k9Xq2Lm7Np4Rs8Tv1Wy5Za3Bc6De0Fg2" :
+                                                "b10_Ab7Cd9Ef.k9Xq2Lm7Np4Rs8Tv1Wy5Za3Bc6De0Fg2";
+        br_results results = test_scan(detector, NULL, false, input, strlen(input));
+        CHECK(results.len == 1 && results.items[0].detector_type == 1079);
+        CHECK(results.items[0].raw.len == entry->key_len);
+        br_results_clear(&results);
+        return;
+    }
     if (entry->type == 1078) {
         const char *secret = "svl_secret_pk_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg3VqCUe";
         br_results results = test_scan(detector, NULL, false, secret, strlen(secret));
