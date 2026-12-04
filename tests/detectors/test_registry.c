@@ -647,12 +647,27 @@ static const registration expected[] = {
     {533, 0, "OpenCageData", "opencagedata", 32, true, -1},
     {20, 0, "Mailchimp", "-us", 36, true, -1},
     {439, 0, "Numverify", "numverify", 32, true, -1},
+    {1080, 0, "GitBook", "gb_api_", 47, true, -1},
     {1078, 0, "Serval", "svl_secret_", 63, true, -1},
 };
 
 /* Registration must dispatch real initialized scanners, not metadata stubs. */
 static void check_dispatch(const br_detector *detector, const registration *entry)
 {
+    if (entry->type == 1080) {
+        const char *token = "gb_api_q7Vh2HelloWz9Kp4Rm8Tn3Jx6Ld1Fy5Bc0Gs2Nq7";
+        br_results results = test_scan(detector, NULL, false, token, strlen(token));
+        CHECK(results.len == 1);
+        test_key_result(&results.items[0], 1080, token, "key");
+        CHECK(!results.items[0].verified);
+        br_results_clear(&results);
+        char *error = NULL;
+        CHECK(detector->scan(detector, NULL, true,
+              (br_slice){(const unsigned char *)token, strlen(token)}, &results, &error) == -1);
+        CHECK(error && !results.len);
+        free(error);
+        return;
+    }
     if (entry->type == 1078) {
         const char *secret = "svl_secret_pk_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg3VqCUe";
         br_results results = test_scan(detector, NULL, false, secret, strlen(secret));
@@ -3289,6 +3304,7 @@ int main(void)
     feature_gate_tests(1060, "ShippoDetectorEnabled");
     feature_gate_tests(1069, "SolarwindsDetectorEnabled");
     feature_gate_tests(1078, "ServalDetectorEnabled");
+    feature_gate_tests(1080, "GitBookDetectorEnabled");
     feature_gate_tests(586, "TlyDetectorEnabled");
     feature_gate_tests(274, "UserDetectorEnabled");
     feature_gate_tests(817, "WitDetectorEnabled");
@@ -3448,6 +3464,8 @@ int main(void)
             CHECK(detector->false_positive && detector->false_positive(detector, &candidate, &reason));
             CHECK(reason && !*reason);
             free(reason);
+        } else if (entry->type == 1080) {
+            CHECK(detector->false_positive);
         } else if (entry->type == 114 && entry->version == 2) {
             br_result candidate = {0};
             char *reason = NULL;
