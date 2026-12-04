@@ -50,6 +50,9 @@ int main(void)
     MATCH("standard alphabet slash", "YWE/YWE/YWE/YWE/YWE/YWE/", "aa?aa?aa?aa?aa?aa?");
     MATCH("URL alphabet underscore", "YWE_YWE_YWE_YWE_YWE_YWE_", "aa?aa?aa?aa?aa?aa?");
     NONE("mixed alphabets", "YWE_YWE/YWE/YWE/YWE/YWE/");
+    NONE("standard alphabet requires complete quartet", "YWE/YWE/YWE/YWE/YWE/YWE/YQ");
+    NONE("URL alphabet rejects standard padding", "YWE_YWE_YWE_YWE_YWE_YWE_YQ==");
+    MATCH("assignment prefix does not select alphabet", "a/b=YWE_YWE_YWE_YWE_YWE_YWE_", "a/b=aa?aa?aa?aa?aa?aa?");
     NONE("threshold is strict", "YWJjZGVmZ2hpamtsbW5v");
     NONE("invalid remainder one", "YWJjZGVmZ2hpamtsbW5vA");
     MATCH("threshold precedes trimming", "=YWJjZGVmZ2hpamtsbW5v", "=abcdefghijklmno");
