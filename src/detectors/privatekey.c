@@ -241,24 +241,49 @@ static int pk_read(br_slice token, const char *password, EVP_PKEY **key, char **
     return 0;
 }
 
-static int pk_crack(br_slice token, EVP_PKEY **key, char **passphrase, char **error)
+static const char *pk_interrupted(const br_scan_ctx *ctx)
+{
+    if (!ctx) return NULL;
+    if (ctx->cancelled && ctx->cancelled(ctx->cancel_user)) return "context canceled";
+    if (ctx->deadline_monotonic_ms) {
+        struct timespec now;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return "monotonic clock unavailable";
+        if ((int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 >= ctx->deadline_monotonic_ms)
+            return "context deadline exceeded";
+    }
+    return NULL;
+}
+
+static int pk_crack(const br_scan_ctx *ctx, br_slice token, EVP_PKEY **key, char **passphrase,
+                    const char **interrupted, char **error)
 {
     *key = NULL;
     *passphrase = NULL;
+    *interrupted = NULL;
     const char *cursor = privatekey_wordlist;
     while (*cursor) {
+        *interrupted = pk_interrupted(ctx);
+        if (*interrupted) return 0;
         const char *nl = strchr(cursor, '\n');
         size_t n = nl ? (size_t)(nl - cursor) : strlen(cursor);
         char *word = malloc(n + 1);
         if (!word) return pk_fail(error, "cannot crack private key");
         if (n) memcpy(word, cursor, n);
         word[n] = '\0';
+        /* OpenSSL's PEM reader cannot be interrupted once an attempt starts. */
         int rc = pk_read(token, word, key, error);
         if (rc != 0) {
             free(word);
             return -1;
         }
         if (*key) {
+            *interrupted = pk_interrupted(ctx);
+            if (*interrupted) {
+                EVP_PKEY_free(*key);
+                *key = NULL;
+                free(word);
+                return 0;
+            }
             *passphrase = word;
             return 0;
         }
@@ -658,6 +683,7 @@ static int pk_emit(void *user, const br_span *groups, size_t ngroups)
         result.primary_secret.len = match.len;
         EVP_PKEY *key = NULL;
         char *passphrase = NULL;
+        const char *interrupted = NULL;
         bool encrypted = false;
         int reading = pk_read(normalized, NULL, &key, &matches->error);
         if (reading == 0 && !key) reading = pk_pem_encrypted(normalized, &encrypted);
@@ -667,11 +693,12 @@ static int pk_emit(void *user, const br_span *groups, size_t ngroups)
             if (pk_extra_put(result.extra_data, "encrypted", "true") != 0) {
                 pk_fail(&matches->error, "cannot store private-key encryption flag");
                 rc = -1;
-            } else if (pk_crack(normalized, &key, &passphrase, &matches->error) != 0) {
+            } else if (pk_crack(matches->ctx, normalized, &key, &passphrase, &interrupted, &matches->error) != 0) {
                 rc = -1;
             } else if (!key) {
                 br_slice secret = {token.data, token.len};
-                if (br_result_set_verification_error(&result, "unable to crack encryption", &secret, 1) != 0) {
+                const char *reason = interrupted ? interrupted : "unable to crack encryption";
+                if (br_result_set_verification_error(&result, reason, &secret, 1) != 0) {
                     pk_fail(&matches->error, "cannot set private-key verification error");
                     rc = -1;
                 } else if (br_results_push(matches->out, &result) != 0) {
