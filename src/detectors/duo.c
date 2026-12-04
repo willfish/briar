@@ -14,7 +14,7 @@
 #include <time.h>
 
 typedef struct { br_regex *host, *ikey, *skey; } duo_patterns;
-typedef struct { bool verified; int status; char *cause; } duo_verdict;
+typedef struct { bool verified; char *cause; } duo_verdict;
 static const char admin_path[] = "/admin/v1/info/summary";
 static const char auth_path[] = "/auth/v2/check";
 
@@ -111,14 +111,14 @@ static int duo_request(const br_scan_ctx *ctx, br_slice host, br_slice ikey, br_
     if (br_http_send(ctx, &request, &response, &send_error) != 0) {
         /* Combined shared setup/allocation/Do errors are ordinary causes. The
          * ABI error output is owned: MOVE it, rather than clone/strip its text.
-         * Source returns status zero on error, even if a response was supplied. */
+         * Do not interpret a response supplied alongside an error. */
         verdict->cause = send_error; send_error = NULL;
         if (!verdict->cause) rc = duo_cause(&verdict->cause, "HTTP transport failed", error);
     } else {
-        verdict->status = response.status;
         switch (response.status) {
-        case 200: case 403: verdict->verified = true; break;
+        case 200: verdict->verified = true; break;
         case 401: break;
+        /* Duo can deny access before checking the signature. */
         default: {
             char message[64]; int len = snprintf(message, sizeof(message), "unexpected HTTP status %d", response.status);
             rc = len >= 0 && (size_t)len < sizeof(message) ? duo_cause(&verdict->cause, message, error) :
@@ -182,9 +182,7 @@ static int duo_verify(const br_scan_ctx *ctx, br_slice host, br_slice ikey, br_s
     if (!rc && !verdict.verified && verdict.cause == NULL) {
         verdict = (duo_verdict){0};
         rc = duo_request(ctx, host, ikey, skey, auth_path, &verdict, error);
-        /* The source comment mentions 200, but executable behavior relabels
-         * EVERY Auth outcome except 403, including 401 and errors/status zero. */
-        if (!rc && verdict.status != 403 && duo_application(result, "Auth API") != 0)
+        if (!rc && verdict.verified && duo_application(result, "Auth API") != 0)
             rc = duo_fail(error, "cannot relabel Duo application");
     }
     if (!rc) {
