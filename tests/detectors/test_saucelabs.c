@@ -136,7 +136,8 @@ static void extraction(const br_detector *detector)
     snprintf(input, sizeof(input), "saucelabs alice %s api.us-west-1Xsaucelabs.com", key);
     out = test_scan(detector, NULL, false, input, strlen(input));
     CHECK(out.len == 2);
-    result_is(&out.items[0], "alice", key, "api.us-west-1Xsaucelabs.com", false, NULL);
+    result_is(&out.items[0], "alice", key, host, false, NULL);
+    result_is(&out.items[1], ".com", key, host, false, NULL);
     br_results_clear(&out);
 }
 
@@ -160,14 +161,14 @@ static void inspect(test_http *http, const br_scan_ctx *ctx, const br_http_reque
 
 static void verification(const br_detector *detector)
 {
-    char input[96];
+    char input[128];
     snprintf(input, sizeof(input), "saucelabs alice %s", key);
     br_results out = test_scan(detector, NULL, true, input, strlen(input));
     CHECK(out.len == 1);
     result_is(&out.items[0], "alice", key, host, false, "net/http: nil Context");
     br_results_clear(&out);
     const struct { int status; bool verified; const char *cause; } cases[] = {
-        {200, true, NULL}, {403, true, NULL}, {401, false, NULL},
+        {200, true, NULL}, {403, false, "unexpected status code 403"}, {401, false, NULL},
         {500, false, "unexpected status code 500"},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
@@ -177,6 +178,18 @@ static void verification(const br_detector *detector)
         out = test_scan(detector, &ctx, true, input, strlen(input));
         CHECK(out.len == 1 && http.calls == 1 && http.releases == 1);
         result_is(&out.items[0], "alice", key, host, cases[i].verified, cases[i].cause);
+        br_results_clear(&out);
+    }
+    {
+        char lookalike[128];
+        snprintf(lookalike, sizeof(lookalike), "saucelabs alice %s api.eu-east-3-saucelabs.com", key);
+        test_http http = {.response = {.status = 200}};
+        br_transport transport = test_transport(&http);
+        br_scan_ctx ctx = {.transport = &transport};
+        out = test_scan(detector, &ctx, true, lookalike, strlen(lookalike));
+        CHECK(out.len == 2 && http.calls == 0 && http.releases == 0);
+        result_is(&out.items[0], "alice", key, host, false, "invalid SauceLabs host");
+        result_is(&out.items[1], ".com", key, host, false, "invalid SauceLabs host");
         br_results_clear(&out);
     }
     char sensitive[80];
