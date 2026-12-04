@@ -46,7 +46,8 @@
       "id": "octopusdeploy/Scanner",
       "selector": "1056",
       "name": "octopusdeploy",
-      "input": "fixture-a.octopus.app API-A7F3978488016FDD935BBC198B202",
+      "input": "fixture-a.octopus.app",
+      "append_synthetic_octopus_key": true,
       "min_findings": 1
     },
     {
@@ -672,7 +673,7 @@
       "id": "sentryorgtoken/Scanner",
       "selector": "1017",
       "name": "sentryorgtoken",
-      "input": "sntrys_eyJ89a9cdc44801c0dae9e06ebec48a848aa04df56870231bf9a1363681f9de32745ea58d3cea9adb966b4481a20a7436b664c31015ed558ec7c4e626b8c15ec25718303ba1fe6c7e41a8014b57a455cb8c1880bbc34dc88cc7c35c0e2124f587562a8bf",
+      "input": "sntrys_eyJ89a9cdc44801c0dae9e06ebec48a848aa04df56870231bf9a1363681f9de32745ea58d3cea9adb966b4481a20a7436b664c31015ed558ec7c4e626b8c15ec25718303ba1fe6c7e41a8014b57a_455cb8c1880bbc34dc88cc7c35c0e2124f587562a8b",
       "min_findings": 1
     },
     {
