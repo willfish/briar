@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+static br_regex *sentry_regex, *legacy_regex;
+
 static int sentry_set(br_result *result, const char *cause, const char *token)
 {
     br_slice secret = {(const unsigned char *)token, strlen(token)};
@@ -57,11 +59,17 @@ static int sentry_verify(const br_scan_ctx *ctx, const char *token, br_result *r
 static int sentry_scan(const br_detector *detector, const br_scan_ctx *ctx, bool verify,
                        br_slice input, br_results *out, char **error)
 {
+    /* Preserve the existing scope of injected verification. */
+    br_detector matcher;
+    if (verify && detector && detector->state) {
+        matcher = *detector;
+        matcher.state = legacy_regex;
+        detector = &matcher;
+    }
     return br_scan_unique_key(detector, ctx, verify, input, out, "key", sentry_verify, error);
 }
 
 static const char *const sentry_keywords[] = {"sntrys_eyJ"};
-static br_regex *sentry_regex;
 static br_detector sentry_detector = {
     .type = 1017, .version = 0, .name = "SentryOrgToken", .custom_name = "",
     .description = "Sentry is an error tracking service that helps developers monitor and fix crashes in real time. Sentry Organization Auth Tokens can be used in many places to interact with Sentry programmatically. For example, they can be used for sentry-cli, bundler plugins, or similar use cases.",
@@ -79,7 +87,11 @@ int br_sentryorgtoken_init(const br_detector **out, char **error)
     }
     *out = NULL;
     if (!sentry_regex &&
-        br_regex_compile("\\b(sntrys_eyJ[a-zA-Z0-9=_+/]{197})\\b", &sentry_regex, error) != 0)
+        br_regex_compile("\\b(sntrys_eyJ[a-zA-Z0-9+/]{60,450}={0,2}_[a-zA-Z0-9+/]{43})\\b",
+                         &sentry_regex, error) != 0)
+        return -1;
+    if (!legacy_regex &&
+        br_regex_compile("\\b(sntrys_eyJ[a-zA-Z0-9=_+/]{197})\\b", &legacy_regex, error) != 0)
         return -1;
     sentry_detector.state = sentry_regex;
     *out = &sentry_detector;

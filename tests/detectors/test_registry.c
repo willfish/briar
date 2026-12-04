@@ -3238,8 +3238,20 @@ static void provider_registration_tests(const br_detector *const *detectors, siz
             br_json *fixture = json_object_array_get_idx(fixtures, i);
             if (strcmp(selector, json_object_get_string(provider_fixture_field(fixture, "selector")))) continue;
             br_json *input = provider_fixture_field(fixture, "input");
-            br_results results = test_scan(detector, &ctx, false, json_object_get_string(input),
-                                          (size_t)json_object_get_string_len(input));
+            const char *text = json_object_get_string(input);
+            size_t len = (size_t)json_object_get_string_len(input);
+            br_json *append_key = NULL;
+            char synthetic_input[256];
+            if (json_object_object_get_ex(fixture, "append_synthetic_octopus_key", &append_key) &&
+                json_object_get_boolean(append_key)) {
+                const char *block = "Q7Z9M4V2K6";
+                int written = snprintf(synthetic_input, sizeof(synthetic_input),
+                                       "%s API-%s%s%s", text, block, block, block);
+                CHECK(written >= 0 && (size_t)written < sizeof(synthetic_input));
+                text = synthetic_input;
+                len = (size_t)written;
+            }
+            br_results results = test_scan(detector, &ctx, false, text, len);
             int minimum = json_object_get_int(provider_fixture_field(fixture, "min_findings"));
             /* CLI window clipping and mandatory-prefix wordlist filtering do
              * not suppress direct detector-API dispatch. Keep those five exact
