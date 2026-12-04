@@ -338,9 +338,11 @@ with tempfile.TemporaryDirectory(prefix="briar-core-") as directory:
     chunked.write_bytes(positioned([(11000, f"adzuna {key32}\n".encode()), (11100, f"adzuna {part}\n".encode()),
                                    (14000, f"adzuna {secret}\n".encode()), (14100, f"adzuna {second_part}\n".encode())]))
     _, rows = invoke(multipart_args)
-    check({(r["Raw"], r["RawV2"], r["SourceMetadata"]["Data"]["Filesystem"]["line"]) for r in rows} ==
-          {(key32, key32 + part, 1), (secret, secret + second_part, 3)},
-          "filesystem advances over content only; peek findings deduplicate at the same location")
+    locations = [(r["Raw"], r["RawV2"], r["SourceMetadata"]["Data"]["Filesystem"]["line"]) for r in rows]
+    check(sorted(locations) == sorted([(key32, key32 + part, 1), (secret, secret + second_part, 3)]),
+          "each filesystem finding appears once, including the chunk-overlap hit")
+    _, repeated_rows = invoke(multipart_args)
+    check(repeated_rows == rows, "a separate scan reports the same findings in the same order")
     chunked.write_bytes(positioned([(100, f"adzuna {key32}\n".encode()), (200, f"adzuna {part}\n".encode()),
                                    (14000, f"adzuna {key32}\n".encode()), (14100, f"adzuna {second_part}\n".encode())]))
     _, rows = invoke(multipart_args)
