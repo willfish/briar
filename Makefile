@@ -26,7 +26,7 @@ DIST_DIR ?= dist
 NETWORK_RUNNER ?= unshare --user --map-root-user --net bash -eu -c 'ip link set dev lo up; exec "$$@"' briar-test
 DOCKER_TEST_RUN = docker run --rm --platform=linux/amd64 --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --tmpfs /tmp:rw,exec,size=512m
 
-.PHONY: all test-binaries check check-core check-proxy check-http-profiles check-detectors check-e2e check-cli-failures image test-image check-native-container check-image check-hook check-container clean
+.PHONY: all test-binaries check check-core check-proxy check-http-profiles check-detectors check-e2e check-cli-failures check-native-runner image test-image check-native-container check-image check-hook check-container clean
 all: $(BUILD_DIR)/briar $(BUILD_DIR)/libbriar.a
 
 test-binaries: $(CORE_TESTS) $(DETECTOR_TESTS) $(PROXY_TEST) $(PROFILE_TEST)
@@ -80,14 +80,22 @@ $(BUILD_DIR)/tests/detectors/%: tests/detectors/%.c $(BUILD_DIR)/libbriar.a incl
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(BUILD_DIR)/libbriar.a $(LDLIBS)
 
+define run_test_binaries
+status=0; \
+for test in $^; do \
+    "$$test" || { printf 'FAILED: %s\n' "$$test" >&2; status=1; }; \
+done; \
+exit $$status
+endef
+
 check-core: $(CORE_TESTS)
-	@set -e; for test in $(CORE_TESTS); do "$$test"; done
+	@$(run_test_binaries)
 
 check-proxy: $(PROXY_TEST)
 	$(NETWORK_RUNNER) python3 tests/core/proxy_connect.py $(PROXY_TEST)
 
 check-detectors: $(DETECTOR_TESTS)
-	@set -e; for test in $(DETECTOR_TESTS); do "$$test"; done
+	@$(run_test_binaries)
 
 check-http-profiles: $(PROFILE_TEST)
 	$(NETWORK_RUNNER) python3 tests/core/http_profiles.py $(PROFILE_TEST)
@@ -98,7 +106,10 @@ check-e2e: $(BUILD_DIR)/briar
 check-cli-failures: $(BUILD_DIR)/briar
 	$(NETWORK_RUNNER) python3 tests/core/cli_failures.py $(BUILD_DIR)/briar
 
-check: check-core check-proxy check-http-profiles check-detectors check-e2e check-cli-failures
+check-native-runner:
+	python3 -m unittest discover -s tests -p test_native_runner.py -v
+
+check: check-native-runner check-core check-proxy check-http-profiles check-detectors check-e2e check-cli-failures
 
 clean:
 	rm -f $(OBJECTS) $(OBJECTS:.o=.d) $(BUILD_DIR)/src/main.o $(BUILD_DIR)/src/main.d $(BUILD_DIR)/libbriar.a $(BUILD_DIR)/briar $(CORE_TESTS) $(DETECTOR_TESTS) $(PROXY_TEST) $(PROFILE_TEST)
