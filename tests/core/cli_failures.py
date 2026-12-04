@@ -152,6 +152,21 @@ class CliFailures(unittest.TestCase):
                 self.assertEqual(failure.stdout, b'')
                 self.assertNotIn(secret, failure.stderr)
 
+    def test_gitbook_offline_outputs(self):
+        token = b'gb_api_q7Vh2HelloWz9Kp4Rm8Tn3Jx6Ld1Fy5Bc0Gs2Nq7'
+        other = b'gb_api_9876543210ZYXWVUTSRQzyxwvutsrqPONMLKJIHG'
+        placeholder = b'gb_api_exampleExampleExampleExampleExample0W1z9'
+        source = b','.join((token, other, token, placeholder, token[:-1], token + b'X', b'x' + token))
+        result = self.invoke(['stdin', '--json', '--no-verification', '--include-detectors=GitBook'],
+                             source=source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual([row['Raw'] for row in rows], [token.decode(), other.decode()])
+        for row in rows:
+            self.assertEqual(row['SecretParts'], {'key': row['Raw']})
+            self.assertFalse(row['Verified'])
+        self.assertNotIn(token, result.stderr)
+
     def test_stream_large_files(self):
         path = self.directory / 'large.txt'
         for size in (65535, 65536, 65537, 71680, 74752, 2 * 1024 * 1024):

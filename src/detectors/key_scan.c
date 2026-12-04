@@ -64,7 +64,7 @@ static int scan_keys(const br_detector *detector, const br_scan_ctx *ctx, bool v
                       br_key_verifier verifier, bool unique, char **error)
 {
     if (error) *error = NULL;
-    if (!detector || !detector->state || !out || !secret_part || !verifier ||
+    if (!detector || !detector->state || !out || !secret_part || (verify && !verifier) ||
         (!input.data && input.len))
         return fail(error, "invalid or uninitialized detector scan");
     size_t original_len = out->len;
