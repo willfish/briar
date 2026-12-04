@@ -646,6 +646,7 @@ static const registration expected[] = {
     {1038, 0, "Photoroom", "photoroom", 48, true, -1},
     {533, 0, "OpenCageData", "opencagedata", 32, true, -1},
     {20, 0, "Mailchimp", "-us", 36, true, -1},
+    {1077, 0, "Composio", "ak_", 23, true, -1},
     {439, 0, "Numverify", "numverify", 32, true, -1},
     {1078, 0, "Serval", "svl_secret_", 63, true, -1},
 };
@@ -653,6 +654,20 @@ static const registration expected[] = {
 /* Registration must dispatch real initialized scanners, not metadata stubs. */
 static void check_dispatch(const br_detector *detector, const registration *entry)
 {
+    if (entry->type == 1077) {
+        const char *key = "ak_jI60uPF6adMkCuBFESjq";
+        br_results results = test_scan(detector, NULL, false, key, strlen(key));
+        CHECK(results.len == 1 && results.items[0].detector_type == 1077);
+        CHECK(results.items[0].raw.len == strlen(key));
+        CHECK(!memcmp(results.items[0].raw.data, key, strlen(key)));
+        br_results_clear(&results);
+        char *error = NULL;
+        CHECK(detector->scan(detector, NULL, true,
+              (br_slice){(const unsigned char *)key, strlen(key)}, &results, &error) == -1);
+        CHECK(error && !results.len);
+        free(error);
+        return;
+    }
     if (entry->type == 1078) {
         const char *secret = "svl_secret_pk_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg3VqCUe";
         br_results results = test_scan(detector, NULL, false, secret, strlen(secret));
@@ -3288,6 +3303,7 @@ int main(void)
     feature_gate_tests(368, "RevDetectorEnabled");
     feature_gate_tests(1060, "ShippoDetectorEnabled");
     feature_gate_tests(1069, "SolarwindsDetectorEnabled");
+    feature_gate_tests(1077, "ComposioDetectorEnabled");
     feature_gate_tests(1078, "ServalDetectorEnabled");
     feature_gate_tests(586, "TlyDetectorEnabled");
     feature_gate_tests(274, "UserDetectorEnabled");
