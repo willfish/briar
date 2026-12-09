@@ -536,6 +536,10 @@ static void wire_success_and_errors(const br_detector *detector)
         {false, 403, invalid_403, NULL},
         {false, 400, invalid_403, NULL},
         {false, 401, "<e><Error><Code>Other</Code><Message>nope</Message></Error></e>", "api error Other: nope"},
+        /* No XML bytes: keep the generic API error, not a parse failure.
+         * STS handles 403 specially, so the empty body must not hide status. */
+        {false, 400, "", "api error UnknownError: UnknownError"},
+        {false, 403, "", NULL},
         {false, 400, "<e/>", "api error UnknownError: UnknownError"},
         {false, 400, "<e><Error><Code>OnlyCode</Code></Error></e>", "api error OnlyCode: UnknownError"},
         {false, 400, "<e><Error><Message>OnlyMessage</Message></Error></e>", "api error UnknownError: OnlyMessage"},
