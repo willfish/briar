@@ -650,6 +650,7 @@ static const registration expected[] = {
     {439, 0, "Numverify", "numverify", 32, true, -1},
     {1080, 0, "GitBook", "gb_api_", 47, true, -1},
     {1078, 0, "Serval", "svl_secret_", 63, true, -1},
+    {1082, 0, "Unkey", "unkeyv1", 63, true, -1},
     {1079, 1, "Baseten", "baseten", 41, true, -1},
     {1079, 2, "Baseten", "b10_", 45, true, -1},
 };
@@ -676,6 +677,20 @@ static void check_dispatch(const br_detector *detector, const registration *entr
         char *error = NULL;
         CHECK(detector->scan(detector, NULL, true,
               (br_slice){(const unsigned char *)token, strlen(token)}, &results, &error) == -1);
+        CHECK(error && !results.len);
+        free(error);
+        return;
+    }
+    if (entry->type == 1082) {
+        const char *key = "unkey_Br1arABCunkeyv1" "AAAAAAAAAAAA" "AAAAAAAAAAAA" "AAAAAAAAAAAA" "6yQEkz";
+        br_results results = test_scan(detector, NULL, false, key, strlen(key));
+        CHECK(results.len == 1);
+        CHECK(results.items[0].detector_type == 1082 && !results.items[0].verified);
+        CHECK(results.items[0].raw.len == strlen(key) && !memcmp(results.items[0].raw.data, key, strlen(key)));
+        br_results_clear(&results);
+        char *error = NULL;
+        CHECK(detector->scan(detector, NULL, true,
+              (br_slice){(const unsigned char *)key, strlen(key)}, &results, &error) == -1);
         CHECK(error && !results.len);
         free(error);
         return;
@@ -3509,6 +3524,8 @@ int main(void)
             br_result candidate = {0};
             char *reason = NULL;
             CHECK(detector->false_positive && !detector->false_positive(detector, &candidate, &reason) && !reason);
+        } else if (detector->type == 1082) {
+            CHECK(detector->false_positive != NULL);
         } else CHECK(!detector->false_positive);
         if (entry->type == 2 || entry->type == 959) CHECK(detector->clean && detector->clean_always);
         else CHECK(!detector->clean && !detector->clean_always);

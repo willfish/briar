@@ -651,6 +651,7 @@ static const detector_factory named_factories[] = {
     br_numverify_init,
     br_gitbook_init,
     br_serval_init,
+    br_unkey_init,
     br_baseten_v1_init,
     br_baseten_v2_init,
     br_mailgun_init,
@@ -995,6 +996,7 @@ bool br_detector_is_default(const br_detector *detector, const br_json *feature_
             if (!json_object_object_get_ex(feature_flags, "ServalDetectorEnabled", &enabled)) return true;
             return json_object_is_type(enabled, json_type_boolean) && json_object_get_boolean(enabled);
         }
+        case 1082: return detector->version == 0;
         case 1077: {
             if (detector->version != 0) return false;
             if (!feature_flags) return true;
@@ -1985,6 +1987,7 @@ const char *br_detector_type_name(int32_t type)
     case 561: return "SerpStack";
     case 1077: return "Composio";
     case 1078: return "Serval";
+    case 1082: return "Unkey";
     case 1079: return "Baseten";
     case 1080: return "GitBook";
     case 469: return "Sheety";
