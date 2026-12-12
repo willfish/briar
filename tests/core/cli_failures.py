@@ -97,6 +97,36 @@ class CliFailures(unittest.TestCase):
                 self.failed(self.invoke(['filesystem', str(good), str(path), *OPTIONS]), diagnostic)
                 self.assertEqual(good.read_bytes(), SOURCE)
 
+    def test_unkey_offline_outputs(self):
+        key = b'unkey_Br1arABCunkeyv1' + b'A' * 36 + b'6yQEkz'
+        source = key + b' ' + key + b'\n'
+        path = self.directory / 'unkey.txt'
+        path.write_bytes(source)
+        options = ['--json', '--no-verification', '--include-detectors=1082']
+        result = self.invoke(['stdin', *options], source=source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        row, = map(json.loads, result.stdout.splitlines())
+        self.assertEqual(row['Raw'], key.decode())
+        self.assertEqual(row['SecretParts'], {'key': key.decode()})
+        self.assertEqual(row['ExtraData'], {'rotation_guide': 'https://www.unkey.com/docs/security/root-keys'})
+        self.assertFalse(row['Verified'])
+        self.assertNotIn(key, result.stderr)
+        excluded = self.invoke(['stdin', *options, '--exclude-detectors=Unkey'], source=source)
+        self.assertEqual((excluded.returncode, excluded.stdout), (1, b''))
+        hook = self.invoke(['pre-commit', '--', path.name])
+        self.assertEqual(hook.returncode, 183, hook.stderr)
+        self.assertIn(b'"unkey.txt":1: Unkey (PLAIN)', hook.stdout)
+        self.assertNotIn(key, hook.stdout + hook.stderr)
+        self.assertEqual(path.read_bytes(), source)
+        failure = self.invoke(['pre-commit', '--', path.name, 'missing.txt'])
+        self.assertEqual((failure.returncode, failure.stdout), (1, b''))
+        self.assertNotIn(key, failure.stderr)
+        # Second fixture has a correct CRC for its illegal Base58 payload.
+        for invalid in (key[:-1] + b'x', b'unkey_Br0arABCunkeyv1' + b'A' * 36 + b'2BPje8', b'x' + key):
+            path.write_bytes(invalid)
+            clean = self.invoke(['pre-commit', '--', path.name])
+            self.assertEqual((clean.returncode, clean.stdout, clean.stderr), (0, b'', b''))
+
     def test_serval_offline_outputs(self):
         # Generate synthetic, non-sequential fixtures: upstream's sequential
         # examples are intentionally rejected by the engine's common FP filter.
