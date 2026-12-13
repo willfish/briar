@@ -592,15 +592,13 @@ static openai_outcome openai_verify(const br_scan_ctx *ctx, br_slice key, br_res
 
 static int openai_redact(br_result *result, br_slice token, char **error)
 {
-    if (token.len < 3 || token.len > SIZE_MAX - 7) return openai_fail(error, "invalid OpenAI token size");
-    size_t suffix_at = token.len - 1 < 47 ? token.len - 1 : 47;
-    size_t suffix_len = token.len - suffix_at;
-    char *redacted = malloc(6 + suffix_len + 1);
+    if (token.len < 7) return openai_fail(error, "invalid OpenAI token size");
+    char *redacted = malloc(sizeof("sk-...xxxx"));
     if (!redacted) return openai_fail(error, "cannot redact OpenAI token");
     memcpy(redacted, token.data, 3);
     memcpy(redacted + 3, "...", 3);
-    if (suffix_len) memcpy(redacted + 6, token.data + suffix_at, suffix_len);
-    redacted[6 + suffix_len] = '\0';
+    memcpy(redacted + 6, token.data + (token.len - 4), 4);
+    redacted[10] = '\0';
     result->redacted = redacted;
     return 0;
 }

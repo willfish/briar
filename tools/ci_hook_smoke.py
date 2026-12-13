@@ -31,12 +31,15 @@ def main():
             raise AssertionError('Clean hook did not pass: ' + output)
         # Construct a synthetic matching token, never a real provider credential.
         token = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0'
-        payload = 'abyssale ' + token + '\n'
+        project = 'sk-proj-' + token + 'T3BlbkFJ' + token[::-1] + '1234'
+        payload = 'abyssale ' + token + '\nopenai ' + project + '\n'
         (root / 'fixture.txt').write_text(payload)
         run(['git', 'add', 'fixture.txt'], root)
         output = run(['pre-commit', 'try-repo', repo, 'briar', '--all-files'], root, expected=1)
         if 'Failed' not in output or 'Abyssale' not in output or token in output:
-            raise AssertionError('Finding outcome or redaction contract failed: ' + output)
+            raise AssertionError('Finding outcome or redaction contract failed')
+        if 'OpenAI' not in output or 'sk-' in output or token[::-1] in output:
+            raise AssertionError('OpenAI hook must report the detector without key material or locator')
         if (root / 'fixture.txt').read_text() != payload:
             raise AssertionError('Hook modified its input')
         print('Real repository Docker hook: clean pass, synthetic finding rejected, no credential disclosure, input unchanged')

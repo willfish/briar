@@ -92,7 +92,12 @@ int main(void)
     br_results found = test_scan(detector, NULL, false, input, strlen(input));
     CHECK(found.len == 4);
     CHECK(!strcmp(found.items[0].redacted, "sk-...Us19"));
-    CHECK(found.items[1].redacted && !strncmp(found.items[1].redacted, "sk-...", 6));
+    const char *long_keys[] = {project, service, svcacct};
+    for (size_t i = 0; i < sizeof(long_keys) / sizeof(long_keys[0]); ++i) {
+        char expected[sizeof("sk-...xxxx")];
+        snprintf(expected, sizeof(expected), "sk-...%s", long_keys[i] + strlen(long_keys[i]) - 4);
+        CHECK(found.items[i + 1].redacted && !strcmp(found.items[i + 1].redacted, expected));
+    }
     br_results_clear(&found);
     snprintf(input, sizeof(input), "%s %s", user, user);
     br_results unique = test_scan(detector, NULL, false, input, strlen(input));
