@@ -308,15 +308,23 @@ class CliFailures(unittest.TestCase):
         path.write_bytes(SOURCE)
         path.chmod(0)
         self.addCleanup(path.chmod, 0o600)
-        command = [str(BINARY), 'filesystem', str(path), *OPTIONS]
+        finding = self.directory / 'finding.txt'
+        finding.write_bytes(SOURCE)
+        prefix = []
         # Namespace root can override mode bits; a cap-drop=ALL container cannot
         # and also cannot call setpriv to drop capabilities it no longer has.
         if os.access(path, os.R_OK):
             self.assertIsNotNone(shutil.which('setpriv'), 'util-linux setpriv is required')
-            command = ['setpriv', '--bounding-set=-dac_override,-dac_read_search', *command]
-        result = subprocess.run(command,
-                                 cwd=self.directory, env=self.env, capture_output=True, timeout=10)
-        self.failed(result, 'cannot open filesystem input')
+            prefix = ['setpriv', '--bounding-set=-dac_override,-dac_read_search']
+        for case, args in (
+            ('filesystem', ['filesystem', str(path), *OPTIONS]),
+            ('hook-error', ['pre-commit', '--', path.name]),
+            ('hook-finding-then-error', ['pre-commit', '--', finding.name, path.name]),
+        ):
+            with self.subTest(case=case):
+                result = subprocess.run([*prefix, str(BINARY), *args], cwd=self.directory,
+                                        env=self.env, capture_output=True, timeout=10)
+                self.failed(result, 'cannot open filesystem input')
 
     def test_stdin_read_error(self):
         fd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
