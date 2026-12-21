@@ -42,6 +42,16 @@ def main():
             raise AssertionError('OpenAI hook must report the detector without key material or locator')
         if (root / 'fixture.txt').read_text() != payload:
             raise AssertionError('Hook modified its input')
+        key = 'SK' + 'FakeKey0' * 4
+        secret = 'NotReal1' * 4
+        payload = f'twilio {key} {secret}\n'
+        (root / 'fixture.txt').write_text(payload)
+        run(['git', 'add', 'fixture.txt'], root)
+        output = run(['pre-commit', 'try-repo', repo, 'briar', '--all-files'], root, expected=1)
+        if 'TwilioApiKey' not in output or key in output or secret[:5] in output:
+            raise AssertionError('Twilio API key hook attribution or redaction failed')
+        if (root / 'fixture.txt').read_text() != payload:
+            raise AssertionError('Hook modified its Twilio input')
         print('Real repository Docker hook: clean pass, synthetic finding rejected, no credential disclosure, input unchanged')
         # Exercise pre-commit's tag selection without publishing a fake release.
         upstream = root / 'tagged-upstream'

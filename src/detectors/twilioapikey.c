@@ -237,7 +237,7 @@ static int twilio_scan(const br_detector *detector, const br_scan_ctx *ctx, bool
             char redacted[9];
             if (key.len != 34 || secret.len != 32)
                 rc = twilio_fail(&owned_error, "invalid TwilioApiKey capture");
-            else if (br_finding_key_bytes(&result, 26, key, "key") != 0)
+            else if (br_finding_key_bytes(&result, detector->type, key, "key") != 0)
                 rc = twilio_fail(&owned_error, "cannot create TwilioApiKey result");
             else {
                 result.raw_v2.len = 66;
@@ -246,10 +246,10 @@ static int twilio_scan(const br_detector *detector, const br_scan_ctx *ctx, bool
                 memcpy(redacted + 5, "...", 4);
                 result.redacted = strdup(redacted);
                 result.extra_data = json_object_new_object();
-                br_json *sid = json_object_new_string_len(secrets.items[s], 32);
-                if (!result.raw_v2.data || !result.redacted || !result.extra_data || !sid ||
-                    json_object_object_add(result.secret_parts, "sid", sid) != 0) {
-                    json_object_put(sid);
+                br_json *secret_part = json_object_new_string_len(secrets.items[s], 32);
+                if (!result.raw_v2.data || !result.redacted || !result.extra_data || !secret_part ||
+                    json_object_object_add(result.secret_parts, "secret", secret_part) != 0) {
+                    json_object_put(secret_part);
                     rc = twilio_fail(&owned_error, "cannot create TwilioApiKey result");
                 } else {
                     memcpy(result.raw_v2.data, key.data, 34);
