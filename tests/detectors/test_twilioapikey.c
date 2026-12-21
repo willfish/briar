@@ -90,12 +90,14 @@ static void check_pair(const br_result *result)
     char joined[67];
     memcpy(joined, key1, 34);
     memcpy(joined + 34, secret1, 32);
-    CHECK(result->detector_type == 26 && result->raw.len == 34 && !memcmp(result->raw.data, key1, 34));
+    CHECK(result->detector_type == 1011);
+    CHECK(result->raw.len == 34 && !memcmp(result->raw.data, key1, 34));
     CHECK(result->raw_v2.len == 66 && !memcmp(result->raw_v2.data, joined, 66));
     CHECK(result->redacted && !strcmp(result->redacted, "k7JXt..."));
     br_json *part = NULL;
     CHECK(json_object_object_get_ex(result->secret_parts, "key", &part) && !strcmp(json_object_get_string(part), key1));
-    CHECK(json_object_object_get_ex(result->secret_parts, "sid", &part) && !strcmp(json_object_get_string(part), secret1));
+    CHECK(json_object_object_get_ex(result->secret_parts, "secret", &part) && !strcmp(json_object_get_string(part), secret1));
+    CHECK(json_object_object_length(result->secret_parts) == 2);
 }
 
 int main(void)
