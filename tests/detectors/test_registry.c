@@ -649,6 +649,7 @@ static const registration expected[] = {
     {1077, 0, "Composio", "ak_", 23, true, -1},
     {439, 0, "Numverify", "numverify", 32, true, -1},
     {1080, 0, "GitBook", "gb_api_", 47, true, -1},
+    {1085, 0, "EUSend", "eu_live_", 51, true, -1},
     {1081, 0, "Loops", "loops_ak_", 64, true, -1},
     {1078, 0, "Serval", "svl_secret_", 63, true, -1},
     {1082, 0, "Unkey", "unkeyv1", 63, true, -1},
@@ -666,6 +667,18 @@ static void check_dispatch(const br_detector *detector, const registration *entr
         CHECK(results.len == 1 && results.items[0].detector_type == 1079);
         CHECK(results.items[0].raw.len == entry->key_len);
         br_results_clear(&results);
+        return;
+    }
+    if (entry->type == 1085) {
+        CHECK(!strcmp(detector->keywords[1], "eu_test_"));
+        const char key[] = "eu_test_" "Hello-" "Q_7vQ_7vQ_7vQ_7vQ_7vQ_7vQ_7vQ_7vQ_7v4";
+        br_results results = test_scan(detector, NULL, false, key, sizeof(key)-1);
+        CHECK(results.len == 1 && results.items[0].detector_type == 1085);
+        br_results_clear(&results);
+        char *error = NULL;
+        CHECK(detector->scan(detector, NULL, true, (br_slice){(const unsigned char *)key, sizeof(key)-1}, &results, &error) == -1);
+        CHECK(error && !results.len);
+        free(error);
         return;
     }
     if (entry->type == 1080 || entry->type == 1081) {
@@ -3386,6 +3399,7 @@ int main(void)
         CHECK(detector->description && detector->description[0]);
         CHECK(detector->custom_name && !detector->custom_name[0]);
         CHECK(detector->nkeywords == (entry->type == 931 ? 15u : entry->type == 7 ? 5u : (entry->type == 107 && entry->version == 1) || entry->type == 32 ? 4u : entry->type == 196 || (entry->type == 8 && entry->version == 2) || (entry->type == 3 && entry->version == 1) ? 6u :
+              entry->type == 1085 ? 2u :
               entry->type == 994 || entry->type == 2 || entry->type == 120 || entry->type == 1039 || entry->type == 181 || entry->type == 1047 || entry->type == 897 || entry->type == 992 || (entry->type == 921 && entry->version == 2) ? 3u :
               entry->type == 987 || entry->type == 107 || entry->type == 926 || entry->type == 8 || entry->type == 876 || entry->type == 282 || entry->type == 360 || entry->type == 1059 || entry->type == 18 || entry->type == 39 || entry->type == 1043 || entry->type == 62 || entry->type == 343 || entry->type == 954 || entry->type == 189 || entry->type == 307 || entry->type == 907 || entry->type == 920 || entry->type == 170 || entry->type == 933 || entry->type == 1046 || entry->type == 971 || entry->type == 1013 || entry->type == 1018 || entry->type == 1029 || entry->type == 603 || entry->type == 975 || entry->type == 739 || entry->type == 1062 || entry->type == 1021 || entry->type == 1028 || entry->type == 191 || entry->type == 991 || entry->type == 901 || entry->type == 165 || entry->type == 737 || entry->type == 490 || entry->type == 631 || entry->type == 117 || entry->type == 1039 || entry->type == 716 || (entry->type == 96 && entry->version == 1) || (entry->type == 100 && entry->version == 2) || (entry->type == 430 && entry->version == 2) ? 2u : 1u));
         CHECK(!strcmp(detector->keywords[0], entry->keyword));
@@ -3521,7 +3535,7 @@ int main(void)
             CHECK(detector->false_positive && detector->false_positive(detector, &candidate, &reason));
             CHECK(reason && !*reason);
             free(reason);
-        } else if (entry->type == 1080 || entry->type == 1081) {
+        } else if (entry->type == 1080 || entry->type == 1081 || entry->type == 1085) {
             CHECK(detector->false_positive);
         } else if (entry->type == 114 && entry->version == 2) {
             br_result candidate = {0};

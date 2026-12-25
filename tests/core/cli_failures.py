@@ -182,6 +182,37 @@ class CliFailures(unittest.TestCase):
                 self.assertEqual(failure.stdout, b'')
                 self.assertNotIn(secret, failure.stderr)
 
+    def test_eusend_offline_outputs(self):
+        payload = b'Hello-' + b'Q_7v' * 9 + b'4'
+        live, test = (p + payload for p in (b'eu_live_', b'eu_test_'))
+        invalid = (live[:-1], live + b'-', test + b'_', live[:-1] + b'B',
+                   b'z' + test, test.replace(b'test', b'demo'),
+                   live.replace(b'Hello-Q', b'example'))
+        opts = ['stdin', '--json', '--no-verification', '--include-detectors=EUSend']
+        result = self.invoke(opts, source=b','.join((live, test, live)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertCountEqual([row['Raw'] for row in rows], [live.decode(), test.decode()])
+        for row in rows:
+            self.assertEqual(row['ExtraData'], {'mode': row['Raw'].split('_')[1]})
+            self.assertEqual(row['SecretParts'], {'key': row['Raw']})
+            self.assertFalse(row['Verified'])
+            self.assertNotIn(row['Raw'].encode(), result.stderr)
+        path = self.directory / 'eusend.txt'
+        for key in (live, test):
+            path.write_bytes(key)
+            hook = self.invoke(['pre-commit', '--', path.name])
+            self.assertEqual(hook.returncode, 183, hook.stderr)
+            self.assertIn(b'"eusend.txt":1: EUSend (PLAIN)', hook.stdout)
+            self.assertNotIn(key, hook.stdout + hook.stderr)
+            self.assertEqual(path.read_bytes(), key)
+            failed = self.invoke(['pre-commit', '--', path.name, 'missing.txt'])
+            self.assertEqual((failed.returncode, failed.stdout), (1, b''))
+            self.assertNotIn(key, failed.stderr)
+        path.write_bytes(b','.join(invalid))
+        clean = self.invoke(['pre-commit', '--', path.name])
+        self.assertEqual((clean.returncode, clean.stdout, clean.stderr), (0, b'', b''))
+
     def test_loops_offline_outputs(self):
         key = b'loops_ak_q7Vh2HelloWz9Kp4Rm8Tn3Jx6Ld1Fy5Bc0Gs2Nq7Pv4Tk8Wm_36DcCe'
         other = b'loops_ak_9876543210ZYXWVUTSRQPONMzyxwvutsrqponmLKJIHGFEDC_0jXdSH'
