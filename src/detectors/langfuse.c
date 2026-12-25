@@ -124,7 +124,6 @@ static int scan_langfuse(const br_detector *detector, const br_scan_ctx *ctx, bo
     return rc == 0 ? 0 : -1;
 }
 
-static const char *const prefix_keywords[] = {"langfuse"};
 static const char *const keywords[] = {"pk-lf-", "sk-lf-"};
 static langfuse_patterns compiled;
 static br_detector langfuse = {
@@ -148,14 +147,12 @@ int br_langfuse_init(const br_detector **out, char **error)
     if (!out) return fail(error, "invalid Langfuse detector output");
     *out = NULL;
     if (!compiled.public_key &&
-        br_regex_compile_prefixed(prefix_keywords, 1,
-                                  "\\b(pk-lf-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b",
-                                  &compiled.public_key, error) != 0)
+        br_regex_compile("\\b(pk-lf-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b",
+                         &compiled.public_key, error) != 0)
         return -1;
     if (!compiled.secret_key &&
-        br_regex_compile_prefixed(prefix_keywords, 1,
-                                  "\\b(sk-lf-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b",
-                                  &compiled.secret_key, error) != 0)
+        br_regex_compile("\\b(sk-lf-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b",
+                         &compiled.secret_key, error) != 0)
         return -1;
     *out = &langfuse;
     return 0;

@@ -173,8 +173,13 @@ static void extraction(const br_detector *d)
     expect_none(d, input, n);
     n = add_key(input, sizeof(input), 0, ska);
     expect_none(d, input, n);
-    n = snprintf(input, sizeof(input), "%s %s", pka, ska);
-    expect_none(d, input, (size_t)n);
+    n = snprintf(input, sizeof(input), "%s\n%s", pka, ska);
+    out = test_scan(d, &ctx, false, input, n);
+    CHECK(out.len == 1);
+    result_is(&out.items[0], ska, false, NULL);
+    br_results_clear(&out);
+    n = snprintf(input, sizeof(input), "%s %sx", pka, ska);
+    expect_none(d, input, n);
     expect_none(d, "langfuse", 8);
 
     n = snprintf(input, sizeof(input), "LangFuse %s LangFuse %s", pka, ska);
@@ -206,7 +211,8 @@ static void extraction(const br_detector *d)
     memcpy(input + 91, " langfuse ", 10);
     memcpy(input + 101, ska, 42);
     out = test_scan(d, &ctx, false, input, 143);
-    CHECK(!out.len);
+    CHECK(out.len == 1);
+    result_is(&out.items[0], ska, false, NULL);
     br_results_clear(&out);
     CHECK(!http.calls && !http.releases && !setter_calls);
 }
