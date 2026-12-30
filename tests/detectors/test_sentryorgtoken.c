@@ -80,7 +80,7 @@ static void inspect(test_http *http, const br_scan_ctx *ctx, const br_http_reque
     char authorization[224];
     snprintf(authorization, sizeof(authorization), "Bearer %s", token);
     CHECK(ctx && !strcmp(request->method, "GET"));
-    CHECK(!strcmp(request->url, "https://sentry.io/api/0/auth/validate"));
+    CHECK(!strcmp(request->url, "https://sentry.io/api/0/auth/validate/"));
     CHECK(request->profile == BR_HTTP_SANE && request->timeout_ms == 5000);
     CHECK(request->detector_type == 1017 && !request->dedup_key.len);
     CHECK(request->nheaders == 2 && !strcmp(request->headers[0].value, authorization));
@@ -95,6 +95,7 @@ static void verification(const br_detector *detector)
     br_results_clear(&out);
     const struct { int status; bool verified; const char *cause; } cases[] = {
         {200, true, NULL}, {401, false, NULL}, {403, false, NULL},
+        {404, false, "unexpected HTTP response status 404"},
         {500, false, "unexpected HTTP response status 500"},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
