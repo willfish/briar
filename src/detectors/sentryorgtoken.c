@@ -26,7 +26,7 @@ static int sentry_verify(const br_scan_ctx *ctx, const char *token, br_result *r
     if (n < 0 || (size_t)n >= sizeof(authorization)) return -1;
     const br_header header = {"Authorization", authorization};
     const br_http_request request = {
-        .method = "GET", .url = "https://sentry.io/api/0/auth/validate",
+        .method = "GET", .url = "https://sentry.io/api/0/auth/validate/",
         .headers = &header, .nheaders = 1, .profile = BR_HTTP_SANE,
         .detector_type = result->detector_type,
     };
