@@ -95,6 +95,18 @@ int main(void)
         }
     }
 
+    /* Skipped matches stay literal both between decoded scalars and at EOF. */
+    static const char encoded[] = "&#x0;&#x110000;&#x1F600;&#xFFFFFF;";
+    static const char decoded[] = "\0&#x110000;\xf0\x9f\x98\x80&#xFFFFFF;";
+    enum { repeats = 256 };
+    unsigned char dense[repeats * (sizeof(encoded) - 1)];
+    unsigned char want[repeats * (sizeof(decoded) - 1)];
+    for (size_t i = 0; i < repeats; ++i) {
+        memcpy(dense + i * (sizeof(encoded) - 1), encoded, sizeof(encoded) - 1);
+        memcpy(want + i * (sizeof(decoded) - 1), decoded, sizeof(decoded) - 1);
+    }
+    check("dense mixed-range HTML escapes", dense, sizeof(dense), want, sizeof(want), true);
+
     current = "invalid arguments"; ++cases;
     br_bytes out = {0}; bool applied = true; char *error = NULL;
     CHECK(br_escaped_unicode_decode((br_slice){NULL, 1}, &out, &applied, &error) != 0);
