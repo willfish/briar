@@ -101,7 +101,8 @@ int main(void)
           !memcmp(results.items[0].redacted, valid_key, 64));
     CHECK(results.items[0].primary_secret.len > 0);
     CHECK(!results.items[0].verified && !results.items[0].verification_error);
-    CHECK(results.items[0].extra_data && json_object_object_length(results.items[0].extra_data) == 0);
+    CHECK(extra(&results.items[0], "key_type") && !strcmp(extra(&results.items[0], "key_type"), "rsa"));
+    CHECK(json_object_object_length(results.items[0].extra_data) == 1);
     br_results_clear(&results);
 
     snprintf(input, sizeof(input), "privatekey = '-----BEGIN?RSA?PRIVATE?KEY-----\\nnot-a-key\\n-----END RSA PRIVATE KEY-----'");
@@ -115,6 +116,11 @@ int main(void)
     CHECK(results.items[0].verification_error &&
           strstr(results.items[0].verification_error, "unable to crack encryption"));
     CHECK(extra(&results.items[0], "encrypted") && !strcmp(extra(&results.items[0], "encrypted"), "true"));
+    CHECK(json_object_object_length(results.items[0].extra_data) == 1);
+    br_results_clear(&results);
+
+    results = test_scan(detector, &ctx, false, input, strlen(input) / 2);
+    CHECK(results.len == 0); /* Truncated before the end marker. */
     br_results_clear(&results);
 
     unsigned checks = 0;
@@ -141,7 +147,7 @@ int main(void)
     CHECK(results.items[0].verification_error &&
           strstr(results.items[0].verification_error, "unsupported HTTP client profile") &&
           strstr(results.items[0].verification_error, "unsupported: SSH verification is not available"));
-    CHECK(!results.items[0].extra_data);
+    CHECK(extra(&results.items[0], "key_type") && !strcmp(extra(&results.items[0], "key_type"), "rsa"));
     br_results_clear(&results);
 
     results = test_scan(detector, NULL, true, input, strlen(input));

@@ -597,7 +597,7 @@ static int pk_verify(const br_scan_ctx *ctx, br_slice token, const char *fingerp
             free(gitlab_error);
             return pk_fail(error, "cannot store certificate URLs");
         }
-    } else {
+    } else if (json_object_object_length(result->extra_data) == 0) {
         json_object_put(result->extra_data);
         result->extra_data = NULL;
     }
@@ -724,6 +724,16 @@ static int pk_emit(void *user, const br_span *groups, size_t ngroups)
             return 0;
         }
         char *fingerprint = NULL;
+        /* Optional offline metadata: fixed labels only, never free-form key material. */
+        if (!rc && key && !json_object_object_get_ex(result.extra_data, "key_type", NULL)) {
+            const char *type = NULL;
+            switch (EVP_PKEY_base_id(key)) {
+            case EVP_PKEY_RSA: type = "rsa"; break;
+            case EVP_PKEY_EC: type = "ecdsa"; break;
+            case EVP_PKEY_ED25519: type = "ed25519"; break;
+            }
+            if (type) (void)pk_extra_put(result.extra_data, "key_type", type);
+        }
         if (!rc && pk_fingerprint(key, &fingerprint, &matches->error) != 0) rc = -1;
         if (!rc && matches->verify &&
             pk_verify(matches->ctx, normalized, fingerprint, &result, &matches->error) != 0)
